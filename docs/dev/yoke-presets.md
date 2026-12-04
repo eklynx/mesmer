@@ -1,10 +1,10 @@
 # Yoke presets: specification
 
 What differs between yoke **models**, how it is chosen, and how forces stop at
-a limit. The code: `src/brunner/yoke_preset.hpp` (the settings and the file; read it
+a limit. The code: `src/config/yoke/yoke_preset.hpp` (the settings and the file; read it
 first), `src/brunner/drive.hpp` (what the models and writes actually use),
 `src/brunner/readonly.hpp` (the gate), `src/brunner/reader.cpp` (identification and the test
-write). `src/brunner/preset_tests.cpp`, `src/brunner/drive_tests.cpp` and
+write). `src/config/yoke/preset_tests.cpp`, `src/brunner/drive_tests.cpp` and
 `src/brunner/readonly_tests.cpp` check every statement here.
 
 ## A model, not a firmware
@@ -15,7 +15,7 @@ opens are the ids the presets name, so a model added to the presets file is foun
 without a rebuild. A Brunner bridge whose id no preset names is opened read-only (see [read-only-mode.md](read-only-mode.md)); another vendor's is never opened.
 
 Built in: `cls-e` (USB `0x25BB:0x0081`, verified on firmware 367) and `cls-e-ng`
-(`0x25BB:0x008B`, verified on firmware 642).
+(`0x25BB:0x008B`, verified on firmware 642 and 810).
 
 ## What a preset holds
 
@@ -39,6 +39,9 @@ Built in: `cls-e` (USB `0x25BB:0x0081`, verified on firmware 367) and `cls-e-ng`
 | `idle_enabled` | `true` for a model that idles with its motors enabled (the NG). Centring then shuts them down the standard way first instead of refusing; `false` (the CLS-E) keeps the refusal |
 | `roll_encoder_sign`, `pitch_encoder_sign` | the model's counts (forward / right positive) are sign x the encoder (+1 or -1). Reading only: it is where the force models and the feel page think the yoke is |
 | `roll_spring_sign`, `pitch_spring_sign` | the controller's spring frame (the centre 0x2116 and the constant force) is sign x the encoder (+1 or -1, default -1): a fact about the hardware. Every value the plugin writes to those registers is the model's times `encoder_sign` x `spring_sign`, so it is mirrored only when the two differ. The CLS-E is -1 and -1 (never mirrored); the NG's pitch encoder runs the other way, so it is +1 and -1 and its pitch writes are mirrored (roll is -1 and -1) |
+| `button_aliases` | what the yoke's controls are called, as a map of lists keyed like `button_registers`: the key is the control (`button_1` to `button_16`, `hat_n` to `hat_nw`, any case) and the list its friendly names, `"button_1": ["trigger"]`. A control may have several names and each name belongs to one control; a name is 1 to 32 of `a-z`, `0-9`, `_`, not ending in `_released` or `_hold` and not a button or hat name. A key that is not a button or hat name, a key given twice (in any case), a name that is not usable or a name given twice is skipped (the rest of the map and the file still apply), see [Button mappings](#button-mappings-that-cannot-be-used). A control's virtual-joystick button is its button number (the hat positions take 17 to 24). Giving the field in `BrunnerDirect.yokes.json` replaces the model's whole map. See [button-commands.md](button-commands.md) |
+| `button_registers` | where each of the yoke's buttons and hat positions is on the bridge, as a map: the key is the control (`button_1` to `button_16`, `hat_n` to `hat_nw`), the value is the controller object that says it is pressed, `{"node": 2, "object": "0x2880", "sub": 3, "mask": "0x01"}` or `{"node": 2, "object": "0x2880", "sub": 4, "value": 1}`. `node` (1 or 2), `object` (hex) and `sub` are required, plus exactly one of `mask` (a hex string: pressed when **all** its bits are set in the value read) and `value` (a whole number: pressed when the value read is exactly it). Only the read-only allowlist is accepted (`0x60FD` sub 0, four bytes; `0x2880` sub 3 or 4, one byte each); an entry naming anything else, a node other than 1 or 2, a mask of 0 or wider than the object, a value wider than the object, a key that is not a button or hat name or a key given twice (in any case) is skipped, see [Button mappings](#button-mappings-that-cannot-be-used). A control with no entry is one the yoke does not have and is never pressed. Each distinct object is read once per sampling cycle, however many controls use it. The original CLS-E's are one mask per slot on `0x60FD` (bits 16 to 31 for slots 1 to 5 and 7 to 14; no hat); the NG's are bits 0 to 5 of `0x2880:3` and the values 1 to 8 of `0x2880:4` for the hat. Giving the field replaces the model's whole map |
+| `button_action_method` | what the plugin does with this model's buttons: `"VJoy"` (a virtual joystick X-Plane binds; Windows, elsewhere it is `Direct`) `"Direct"` (the X-Plane commands in `button_commands`) or `"Disabled"` (the buttons are not read at all). Any case. Left out, `Direct`; any other word (`None` included) is skipped and the model keeps its own. The owner can override it for every model in `BrunnerDirect.state.json`. The original CLS-E's is `VJoy`, the NG's `Direct`. See [button-commands.md](button-commands.md) |
 | `roll_input_reverse`, `pitch_input_reverse` | flips the pilot's input direction (the CLS-E reverses roll; the NG reverses roll and pitch) |
 
 **The NG's numbers.** Travel is the midpoint of the controller's own limit flags
@@ -55,7 +58,7 @@ hardware's frame) in the presets file; no rebuild.
 ## The shipped models: the `yokes/` folder
 
 Each model is a file in the plugin's `yokes/` folder (`config/yokes/` in the source):
-`cls-e.json` (the original, verified on firmware 367) and `cls-e-ng.json` (verified on firmware 642). A file is a complete
+`cls-e.json` (the original, verified on firmware 367) and `cls-e-ng.json` (verified on firmware 642 and 810). A file is a complete
 `{"schema":1,"yokes":[{...}]}` with every field spelled out, so a new model is a copy
 and an edit; numbers are decimal (JSON has no hex: `status_stopped` 1057 is 0x0421,
 `spring_mode` 1541 is 0x0605). The files are read once at start, each on its own (a
@@ -74,6 +77,16 @@ must give `usb`, both travels, both ceilings and `target_torque`; it is
 unverified unless it says otherwise. No two models may claim one USB id.
 Every field is bounded; an unknown field or a file that does not validate is
 refused **whole**, the built-ins stay in force, and the reason is in `Log.txt`.
+The button mappings are the exception, below.
+
+### Button mappings that cannot be used
+
+`button_aliases`, `button_registers` and `button_action_method` never refuse a file. What cannot be used is **skipped** and the rest
+applies: a bad `button_registers` entry or alias is left out and its neighbours stay; a bad `button_action_method` keeps the model's own
+value; a field of the wrong kind altogether (not an object) leaves the model with its own. Each skipped item is one line in `Log.txt`
+(`Yoke config: yoke "cls-e": button_aliases.nope is not a button or hat name ...; skipped`) **and** the first is shown in the corner of the
+X-Plane window, with a count of the others, until you click it. A movement warning or a Retry offer takes the corner first, and the
+notice comes back after. Every other field still refuses the file as above: those numbers drive the yoke's forces.
 
 ## The NG's force mode
 

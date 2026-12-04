@@ -20,8 +20,8 @@
 // whatever the status says.
 #pragma once
 #include "brunner/core.hpp"
-#include "json.hpp"
-#include "brunner/yoke_preset.hpp"
+#include "config/json.hpp"
+#include "config/yoke/yoke_preset.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -31,7 +31,7 @@
 namespace brunner {
 // Why a yoke is read-only, if it is. A model whose preset is not verified is only driven
 // when the owner has acknowledged it (Developer > Allow unverified yoke models; saved
-// state in brunner/owner_state.hpp).
+// state in config/state/owner_state.hpp).
 // Firmware never decides this: a firmware outside the preset's verified list is noted
 // in the log and the Force Monitor, nothing more.
 inline std::optional<std::string> read_only_reason(const YokePreset& preset,bool allow_unverified) {
@@ -108,7 +108,7 @@ inline ReadOnlyResult read_only_flight_input(const Snapshot& s,Travel& travel,co
         // (the power-on self-test passes through 0x0021 and 0x0027).
         const bool stopped=(axis.status&0x0004)==0 && (axis.status&0x0400)!=0;
         return unavailable(stopped
-            ?"Read-only: the yoke is stopped, not referenced. Power-cycle it, or turn on Developer > Allow unverified yoke models, then Reset yoke and Re-centre"
+            ?"Read-only: yoke stopped, not referenced. Power-cycle it, or Reset yoke and Re-centre"
             :"Read-only: the yoke is homing; wait for it to finish");
     }
     for (unsigned i=0;i<2;++i) result.widened=travel[i].observe(s.axes[i].encoder) || result.widened;

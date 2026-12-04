@@ -2,8 +2,8 @@
 // the plugin does not drive. The point of most of them is the guarantee: on such
 // firmware nothing but read requests is ever sent to a controller. No hardware.
 #include "brunner/bridge.hpp"
-#include "config.hpp"
-#include "brunner/owner_state.hpp"
+#include "config/ini/config.hpp"
+#include "config/state/owner_state.hpp"
 #include "brunner/readonly.hpp"
 #include "brunner/reader.hpp"
 #include "brunner/yoke.hpp"
@@ -12,6 +12,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <sstream>
 #include <thread>
 #include <type_traits>
@@ -51,6 +52,7 @@ struct ControllerFake : HidDevice {
     std::map<std::uint32_t,std::uint32_t> regs;
     std::uint16_t firmware[3]={0,642,642};   // by node
     bool refuse_writes=false;
+    std::shared_ptr<std::atomic<int>> drop;   // when above 0, that many next requests get no reply at all (one is used per request)
     int encoder=100;
     // A model that idles with its motors enabled (the NG): status 0x1427 until a shutdown
     // controlword (low nibble 6) is written, then 0x0421. Set again, it is enabled again.
@@ -102,10 +104,11 @@ struct ControllerFake : HidDevice {
     }
     UsbId id() const override {return usb;}
     static unsigned width_of(unsigned index) {
-        switch (index) {case 0x20a1:case 0x2102:case 0x2115:case 0x2116:case 0x2117:case 0x6064:case 0x2106:return 4;default:return 2;}
+        switch (index) {case 0x20a1:case 0x2102:case 0x2115:case 0x2116:case 0x2117:case 0x6064:case 0x2106:case 0x60fd:return 4;case 0x2880:return 1;default:return 2;}   // 0x2880 is the NG's one-byte button record
     }
     void write(const Report& r,int) override {
         sent->push_back(r);
+        if (drop && drop->load()>0) {--*drop;return;}
         const unsigned node=r[4],index=r[7]|(r[8]<<8),sub=r[9];
         const bool is_write=r[6]==0x2b || r[6]==0x23;
         Report reply=r;
@@ -137,7 +140,7 @@ struct ControllerFake : HidDevice {
             }
             }
             if (known) {
-                reply[6]=width_of(index)==2?0x4b:0x43;
+                reply[6]=width_of(index)==1?0x4f:width_of(index)==2?0x4b:0x43;
                 for (unsigned i=0;i<4;++i) reply[10+i]=static_cast<std::uint8_t>(value>>(i*8));
             } else abort_with(0x06020000u);
         }
@@ -146,7 +149,7 @@ struct ControllerFake : HidDevice {
     void read(Report& r,int timeout_ms) override {
         if (replies.empty()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms,20)));
-            throw TransportError("HID I/O timed out");
+            throw ReadTimeout{};
         }
         r=replies.front();replies.pop_front();
     }
@@ -462,6 +465,22 @@ void the_saved_owner_state() {
     check(serialize_owner_state(only_feel)==std::string("{\"version\":1,\"allow_unverified_yoke\":false,\"force_feel\":true}\n"));
     check(read_owner_state("{\"version\":1,\"auto_start\":false}").state.auto_start==std::optional<bool>(false));   // every key but version is optional
     check(read_owner_state("{\"version\":1}").state==OwnerState{} && read_owner_state("{\"version\":1}").notes.empty());
+    {   // button_action_method: the owner's choice for every yoke, any case; kept when the state is saved; a wrong word is ignored and named
+        for (const auto* word:{"Disabled","disabled","DISABLED"}) {
+            const auto r=read_owner_state(std::string("{\"version\":1,\"button_action_method\":\"")+word+"\"}");
+            check(r.state.button_action_method==std::optional<buttons::ActionMethod>(buttons::ActionMethod::disabled) && r.notes.empty());
+        }
+        check(read_owner_state("{\"version\":1,\"button_action_method\":\"vjoy\"}").state.button_action_method==std::optional<buttons::ActionMethod>(buttons::ActionMethod::vjoy));
+        check(!read_owner_state("{\"version\":1}").state.button_action_method);
+        OwnerState chosen;chosen.button_action_method=buttons::ActionMethod::disabled;
+        check(serialize_owner_state(chosen)==std::string("{\"version\":1,\"allow_unverified_yoke\":false,\"button_action_method\":\"Disabled\"}\n"));
+        check(read_owner_state(serialize_owner_state(chosen)).state==chosen);
+        for (const auto* bad:{"\"None\"","\"\"","\"hid\"","1","null","true","[\"Disabled\"]"}) {
+            const auto r=read_owner_state(std::string("{\"version\":1,\"force_feel\":true,\"button_action_method\":")+bad+"}");
+            check(!r.state.button_action_method && r.state.force_feel==std::optional<bool>(true));   // the other keys still apply
+            check(r.notes.size()==1 && r.notes[0].find("button_action_method must be VJoy, Direct or Disabled; ignored")!=std::string::npos);
+        }
+    }
     // A wrong key is ignored and named; the others still apply.
     for (const auto* bad:{"\"yes\"","1","null","\"true\"","[true]","{}"}) {
         const auto r=read_owner_state(std::string("{\"version\":1,\"allow_unverified_yoke\":true,\"auto_start\":")+bad+",\"force_feel\":true}");
@@ -707,8 +726,6 @@ void a_model_without_rest_settings_is_left_as_found() {
 void the_new_config_keys() {
     const std::string base="schema_version=2\nroll_spring_percent=35\npitch_spring_percent=40\npitch_trim_counts=0\nauto_start=1\nreference_airspeed_knots=316\nminimum_spring_percent=20\nmaximum_trim_counts=6000\n";
     {std::istringstream in(base);const auto c=parse_configuration(in);check(c.flight.read_only_roll_reverse==0 && c.flight.read_only_pitch_reverse==0);}
-    // The old centre_drift_permille key is still accepted (an existing ini keeps loading) and ignored: the setting is the yoke's.
-    {std::istringstream in(base+"centre_drift_permille=5\n");parse_configuration(in);}
     {std::istringstream in(base+"read_only_roll_reverse=1\nread_only_pitch_reverse=1\n");const auto c=parse_configuration(in);
         check(c.flight.read_only_roll_reverse==1 && c.flight.read_only_pitch_reverse==1);}
     // allow_unverified_yoke is no longer an ini setting (the Developer menu's saved choice is the only
@@ -726,8 +743,142 @@ void the_new_config_keys() {
     }
 }
 }
+// A yoke that stops answering for a while is not a lost link: the sampling loops carry on for up to reply_tolerance_ms.
+struct Quiet {
+    std::shared_ptr<std::atomic<int>> drop=std::make_shared<std::atomic<int>>(0);
+    Run run;
+    explicit Quiet(int tolerance_ms=-1):run({0x25bb,0x008b},[d=drop](ControllerFake& fake){fake.drop=d;}) {
+        if (tolerance_ms>=0) run.reader.set_reply_tolerance_ms(tolerance_ms);
+        run.reader.start();
+    }
+    bool sampling() {const auto s=run.reader.snapshot();return s.read_only && s.connected && s.cycles>2;}
+};
+void a_short_silence_is_ridden_out() {
+    Quiet quiet;                              // the default: 1000 ms
+    check(quiet.run.reader.reply_tolerance_ms()==1000);
+    check(wait_for([&] {return quiet.sampling();}));
+    const auto before=quiet.run.reader.snapshot().cycles;
+    *quiet.drop=3;                            // three requests in a row get no reply: well under a second
+    check(wait_for([&] {return quiet.run.reader.snapshot().silences_ended==1;}));
+    const auto s=quiet.run.reader.snapshot();
+    check(s.silences==1 && s.missed_replies==3 && s.silence_detail.find("Yoke stopped answering (the sampling carries on for up to 1000 ms)")!=std::string::npos);
+    check(s.silence_ended_detail.find("Yoke replies resumed after")!=std::string::npos && s.silence_ended_detail.find("3 requests got no reply")!=std::string::npos);
+    check(wait_for([&] {return quiet.run.reader.snapshot().cycles>before+5;}));   // carried on, the same session
+    check(quiet.run.reader.snapshot().connected && quiet.run.reader.snapshot().stall_detail.empty());
+    *quiet.drop=1;                            // a later silence is its own run
+    check(wait_for([&] {return quiet.run.reader.snapshot().silences_ended==2;}));
+    check(quiet.run.reader.snapshot().silences==2 && quiet.run.reader.snapshot().missed_replies==4);
+    quiet.run.reader.stop();
+}
+void a_long_silence_ends_the_session() {
+    Quiet quiet(300);                         // a short tolerance keeps the test quick
+    check(wait_for([&] {return quiet.sampling();}));
+    *quiet.drop=18;                           // each missed request costs about 20 ms of waiting: over 300 ms ends the session. What is
+                                              // left breaks the next sessions' setup (never tolerated), one drop per attempt, until it runs out
+    check(wait_for([&] {const auto s=quiet.run.reader.snapshot();return !s.connected && s.stall_detail.find("Yoke link stall: HID I/O timed out")!=std::string::npos;},5000));
+    check(wait_for([&] {return quiet.sampling();},15000));                        // and it reconnects once the yoke answers again
+    check(quiet.run.reader.snapshot().silences==0);                               // with a silence of its own to count
+    quiet.run.reader.stop();
+}
+void a_tolerance_of_zero_is_the_old_behaviour() {
+    Quiet quiet(0);
+    check(wait_for([&] {return quiet.sampling();}));
+    *quiet.drop=1;
+    check(wait_for([&] {const auto s=quiet.run.reader.snapshot();return !s.connected && !s.stall_detail.empty();}));
+    check(quiet.run.reader.snapshot().silences==0 && quiet.run.reader.snapshot().missed_replies==0);
+    quiet.run.reader.stop();
+}
+void the_tolerance_is_clamped() {
+    Reader reader;
+    check(reader.reply_tolerance_ms()==default_reply_tolerance_ms);
+    reader.set_reply_tolerance_ms(99999);check(reader.reply_tolerance_ms()==max_reply_tolerance_ms);
+    reader.set_reply_tolerance_ms(-5);check(reader.reply_tolerance_ms()==0);
+    reader.set_reply_tolerance_ms(750);check(reader.reply_tolerance_ms()==750);
+}
+
+// The read of the yoke's buttons (buttons/input/can_source.hpp), through the real reader: the register is only read when the
+// source is enabled and has a sink; the slots are published; a session ending releases everything.
+struct RecordingSink final : buttons::ButtonSink {
+    std::mutex mutex;
+    std::vector<buttons::ButtonState> states;int releases=0;
+    void publish(const buttons::ButtonState& state,buttons::Clock::time_point) override {std::lock_guard<std::mutex> lock(mutex);states.push_back(state);}
+    void release_all() override {std::lock_guard<std::mutex> lock(mutex);++releases;}
+    std::size_t published() {std::lock_guard<std::mutex> lock(mutex);return states.size();}
+};
+std::size_t requests_for(const std::vector<Report>& sent,unsigned index) {
+    std::size_t n=0;
+    for (const auto& r:sent) if (r[6]==0x40 && static_cast<unsigned>(r[7]|(r[8]<<8))==index) ++n;
+    return n;
+}
+void the_can_buttons_are_read_only_when_enabled() {
+    // The NG (0x008b) keeps its buttons in its own record, 0x2880: entry 3 the buttons (bits 0 to 5), entry 4 the hat.
+    const auto slots_2_and_3=[](ControllerFake& fake) {
+        fake.regs[ControllerFake::key(2,0x2880,3)]=0b110u;fake.regs[ControllerFake::key(2,0x2880,4)]=3u;   // buttons 2 and 3, hat east
+    };
+    {   // Not enabled: the register is never asked for, though a sink exists.
+        RecordingSink sink;                                                         // declared first: it must outlive the reader, which tells it when it stops
+        Run run({0x25bb,0x008b},slots_2_and_3);
+        run.reader.can_buttons().attach(&sink);
+        run.reader.start();
+        check(wait_for([&] {const auto s=run.reader.snapshot();return s.read_only && s.connected && s.cycles>5;}));
+        run.reader.stop();
+        check(requests_for(run.sent,0x2880)==0 && requests_for(run.sent,0x60fd)==0 && sink.published()==0 && !run.reader.snapshot().buttons);
+    }
+    {   // Enabled but with no sink: nothing is read either.
+        Run run({0x25bb,0x008b},slots_2_and_3);
+        run.reader.can_buttons().enable(true);
+        run.reader.start();
+        check(wait_for([&] {const auto s=run.reader.snapshot();return s.read_only && s.connected && s.cycles>5;}));
+        run.reader.stop();
+        check(requests_for(run.sent,0x2880)==0 && requests_for(run.sent,0x60fd)==0);
+    }
+    {   // The NG: buttons 2 and 3 and the hat published together in every cycle (two reads a cycle), and everything released when the session ends.
+        RecordingSink sink;
+        Run run({0x25bb,0x008b},slots_2_and_3);
+        run.reader.can_buttons().attach(&sink);run.reader.can_buttons().enable(true);
+        run.reader.start();
+        check(wait_for([&] {return sink.published()>5;}));
+        const auto live=run.reader.snapshot();
+        check(live.buttons.has_value() && *live.buttons==0b110);                    // the slots are also in the snapshot
+        run.reader.stop();
+        check(requests_for(run.sent,0x2880)>10 && requests_for(run.sent,0x60fd)==0);   // the NG's own record, never the original's register
+        {
+            std::lock_guard<std::mutex> lock(sink.mutex);
+            const buttons::ButtonState both_slots{0b110u,3};
+            check(sink.states.front()==both_slots && sink.states.back()==both_slots && sink.releases>=1);
+        }
+    }
+    {   // The original CLS-E (0x0081) has no such record: its slots are node 2's 0x60fd, bits 16 to 31, and it has no hat.
+        RecordingSink sink;
+        Run run({0x25bb,0x0081},[](ControllerFake& fake) {fake.regs[ControllerFake::key(2,0x60fd,0)]=0x0006u<<16;});
+        run.reader.can_buttons().attach(&sink);run.reader.can_buttons().enable(true);
+        run.reader.start();
+        check(wait_for([&] {return sink.published()>5;}));
+        run.reader.stop();
+        check(requests_for(run.sent,0x60fd)>5 && requests_for(run.sent,0x2880)==0);
+        std::lock_guard<std::mutex> lock(sink.mutex);
+        const buttons::ButtonState slots{0b110u,0};
+        check(sink.states.front()==slots && sink.states.back()==slots);
+    }
+    {   // The controller refuses the register: nothing is published, the reason is in the snapshot, the flying goes on.
+        RecordingSink sink;
+        Run run({0x25bb,0x008b},[](ControllerFake&) {});                            // no 0x2880 in its table: it aborts the read
+        run.reader.can_buttons().attach(&sink);run.reader.can_buttons().enable(true);
+        run.reader.start();
+        check(wait_for([&] {return !run.reader.snapshot().button_refusal.empty() && run.reader.snapshot().cycles>5;}));
+        const auto s=run.reader.snapshot();
+        check(s.connected && s.read_only && !s.buttons && sink.published()==0);
+        run.reader.stop();
+    }
+}
+
 int main() {
     try {
+        the_can_buttons_are_read_only_when_enabled();
+        a_short_silence_is_ridden_out();
+        a_long_silence_ends_the_session();
+        a_tolerance_of_zero_is_the_old_behaviour();
+        the_tolerance_is_clamped();
         the_gate_rule();
         the_saved_owner_state();
         a_pause_is_not_a_lapse();

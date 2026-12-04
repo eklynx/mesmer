@@ -63,7 +63,32 @@
       "roll_spring_sign": -1,
       "pitch_spring_sign": -1,
       "roll_input_reverse": true,
-      "pitch_input_reverse": false
+      "pitch_input_reverse": false,
+      "button_aliases": {
+        "button_1": ["left_index"],
+        "button_2": ["left_thumb_left"],
+        "button_3": ["left_thumb_right"],
+        "button_4": ["left_rocker_back"],
+        "button_5": ["left_rocker_forward"],
+        "button_7": ["right_index"],
+        "button_8": ["right_thumb_left"],
+        "button_9": ["right_thumb_right"],
+        "button_10": ["right_rocker_back"],
+        "button_11": ["right_rocker_forward"]
+      },
+      "button_action_method": "VJoy",
+      "button_registers": {
+        "button_1": {"node": 2, "object": "0x60FD", "sub": 0, "mask": "0x00010000"},
+        "button_2": {"node": 2, "object": "0x60FD", "sub": 0, "mask": "0x00020000"},
+        "button_3": {"node": 2, "object": "0x60FD", "sub": 0, "mask": "0x00040000"},
+        "button_4": {"node": 2, "object": "0x60FD", "sub": 0, "mask": "0x00080000"},
+        "button_5": {"node": 2, "object": "0x60FD", "sub": 0, "mask": "0x00100000"},
+        "button_7": {"node": 2, "object": "0x60FD", "sub": 0, "mask": "0x00400000"},
+        "button_8": {"node": 2, "object": "0x60FD", "sub": 0, "mask": "0x00800000"},
+        "button_9": {"node": 2, "object": "0x60FD", "sub": 0, "mask": "0x01000000"},
+        "button_10": {"node": 2, "object": "0x60FD", "sub": 0, "mask": "0x02000000"},
+        "button_11": {"node": 2, "object": "0x60FD", "sub": 0, "mask": "0x04000000"}
+      }
     }
   ]
 }

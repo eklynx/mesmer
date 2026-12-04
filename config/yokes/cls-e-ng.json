@@ -5,7 +5,7 @@
       "name": "cls-e-ng",
       "title": "Brunner CLS-E NG",
       "verified": true,
-      "verified_firmware": [642],
+      "verified_firmware": [642, 810],
       "usb": [
         {
           "vendorId": "0x25BB",
@@ -68,7 +68,32 @@
       "roll_spring_sign": -1,
       "pitch_spring_sign": -1,
       "roll_input_reverse": true,
-      "pitch_input_reverse": true
+      "pitch_input_reverse": true,
+      "button_aliases": {
+        "button_1": ["trigger"],
+        "button_2": ["top_left"],
+        "button_3": ["top_right"],
+        "button_4": ["rocker_down"],
+        "button_5": ["rocker_up"],
+        "button_6": ["hat_push"]
+      },
+      "button_action_method": "Direct",
+      "button_registers": {
+        "button_1": {"node": 2, "object": "0x2880", "sub": 3, "mask": "0x01"},
+        "button_2": {"node": 2, "object": "0x2880", "sub": 3, "mask": "0x02"},
+        "button_3": {"node": 2, "object": "0x2880", "sub": 3, "mask": "0x04"},
+        "button_4": {"node": 2, "object": "0x2880", "sub": 3, "mask": "0x08"},
+        "button_5": {"node": 2, "object": "0x2880", "sub": 3, "mask": "0x10"},
+        "button_6": {"node": 2, "object": "0x2880", "sub": 3, "mask": "0x20"},
+        "hat_n": {"node": 2, "object": "0x2880", "sub": 4, "value": 1},
+        "hat_ne": {"node": 2, "object": "0x2880", "sub": 4, "value": 2},
+        "hat_e": {"node": 2, "object": "0x2880", "sub": 4, "value": 3},
+        "hat_se": {"node": 2, "object": "0x2880", "sub": 4, "value": 4},
+        "hat_s": {"node": 2, "object": "0x2880", "sub": 4, "value": 5},
+        "hat_sw": {"node": 2, "object": "0x2880", "sub": 4, "value": 6},
+        "hat_w": {"node": 2, "object": "0x2880", "sub": 4, "value": 7},
+        "hat_nw": {"node": 2, "object": "0x2880", "sub": 4, "value": 8}
+      }
     }
   ]
 }

@@ -90,7 +90,8 @@ class WinHidDevice final : public HidDevice {
                 CancelIoEx(handle_.value,&overlap);
                 // Drain cancellation before the OVERLAPPED/buffer leave scope.
                 GetOverlappedResult(handle_.value,&overlap,&bytes,TRUE);
-                throw TransportError("HID I/O timed out");
+                if (write) throw TransportError("HID I/O timed out");
+                throw ReadTimeout{};
             }
             if (!GetOverlappedResult(handle_.value,&overlap,&bytes,FALSE)) throw TransportError("HID completion failed");
         }
@@ -101,7 +102,7 @@ class WinHidDevice final : public HidDevice {
         :handle_(CreateFileW(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OVERLAPPED,nullptr)) {
         if (handle_.value==INVALID_HANDLE_VALUE) throw BridgeBusy{};
         HidCandidate described;
-        if (!describe(handle_.value,described,ids,unknown_vendors)) throw TransportError("Unexpected bridge descriptor");
+        if (!brunner::describe(handle_.value,described,ids,unknown_vendors)) throw TransportError("Unexpected bridge descriptor");
         id_={described.vendor,described.product};
         try {select_bridge({described},ids,unknown_vendors);} // the opened device must still qualify
         catch (const std::exception&) {throw TransportError("Unexpected bridge descriptor");}
