@@ -4,8 +4,13 @@
 
 ![Status: preview](https://img.shields.io/badge/status-preview-orange)
 ![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)
-![Platform: Windows](https://img.shields.io/badge/platform-Windows_x64-lightgrey)
+![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?logo=windows&logoColor=white)
+![macOS universal](https://img.shields.io/badge/macOS-universal-000000?logo=apple&logoColor=white)
+![Linux x86_64](https://img.shields.io/badge/Linux-x86__64-FCC624?logo=linux&logoColor=black)
 ![Simulator: X-Plane 12](https://img.shields.io/badge/simulator-X--Plane_12-informational)
+[![CI](https://github.com/antialias/mesmer/actions/workflows/ci.yml/badge.svg)](https://github.com/antialias/mesmer/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/antialias/mesmer?include_prereleases)](https://github.com/antialias/mesmer/releases)
+![Hardware: Brunner CLS-E](https://img.shields.io/badge/hardware-Brunner_CLS--E-informational)
 
 ![The feel page in cruise: the elevator's hinge moments, the force across the yoke's travel and where the yoke rests](media/feel-page-cruise.jpg)
 
